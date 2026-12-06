@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transport SQLi Shield - NextGen SOC</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg: #060913;
+            --panel: #0d1527;
+            --panel-border: #1e2e4a;
+            --accent: #00f0ff;
+            --accent-purple: #a855f7;
+            --danger: #ff0055;
+            --warning: #facc15;
+            --success: #00ff88;
+            --text: #f8fafc;
+            --muted: #64748b;
+        }
+        body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, monospace; background-color: var(--bg); color: var(--text); margin: 0; padding: 24px; }
+        .header { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(90deg, #0d1527 0%, #111d38 100%); border: 1px solid var(--panel-border); border-radius: 12px; padding: 16px 24px; margin-bottom: 24px; }
+        .title-area h1 { margin: 0; font-size: 22px; background: linear-gradient(45deg, var(--accent), #7000ff); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .soc-status { display: flex; align-items: center; gap: 16px; }
+        .badge-pulse { background: rgba(0, 255, 136, 0.1); color: var(--success); border: 1px solid rgba(0, 255, 136, 0.3); padding: 6px 14px; border-radius: 99px; font-size: 12px; font-weight: bold; }
+        .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+        .metric-card { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px; padding: 18px; border-left: 4px solid var(--accent); }
+        .metric-card.danger { border-left-color: var(--danger); }
+        .metric-card.purple { border-left-color: var(--accent-purple); }
+        .metric-card.green { border-left-color: var(--success); }
+        .metric-label { font-size: 11px; text-transform: uppercase; color: var(--muted); }
+        .metric-val { font-size: 32px; font-weight: 800; margin-top: 6px; }
+        .charts-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 24px; }
+        @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+        .chart-box { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px; padding: 18px; height: 260px; }
+        .chart-box h3 { margin: 0 0 12px 0; font-size: 13px; color: var(--muted); text-transform: uppercase; }
+        .sandbox-panel { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px; padding: 18px; margin-bottom: 24px; }
+        .sandbox-controls { display: flex; gap: 10px; margin-top: 10px; }
+        .sandbox-controls input { flex: 1; background: #060913; border: 1px solid var(--panel-border); padding: 12px; color: #f8fafc; border-radius: 6px; font-family: monospace; }
+        .sandbox-btn { background: linear-gradient(135deg, #00f0ff, #0077ff); color: black; border: none; padding: 12px 24px; font-weight: bold; border-radius: 6px; cursor: pointer; }
+        .sandbox-result { margin-top: 12px; padding: 10px 14px; border-radius: 6px; background: #060913; border: 1px solid var(--panel-border); font-family: monospace; display: none; font-size: 13px; }
+        .table-container { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px; padding: 18px; }
+        .table-header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+        .search-filter { background: #060913; border: 1px solid var(--panel-border); padding: 8px 12px; border-radius: 6px; color: white; width: 260px; }
+        .btn-export { background: #1e293b; color: var(--accent); border: 1px solid var(--panel-border); padding: 8px 14px; border-radius: 6px; font-size: 12px; cursor: pointer; font-weight: bold; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid #131e33; font-size: 13px; }
+        th { color: var(--muted); text-transform: uppercase; font-size: 11px; background: rgba(0,0,0,0.2); }
+        .payload-text { font-family: monospace; color: var(--warning); background: rgba(0,0,0,0.4); padding: 3px 6px; border-radius: 4px; }
+        .badge-blocked { background: rgba(255, 0, 85, 0.15); color: var(--danger); border: 1px solid rgba(255, 0, 85, 0.4); padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="title-area">
+            <h1>TRANSPORT SQLi SHIELD // NEXTGEN SOC</h1>
+            <small style="color:var(--muted);">Autonomous AI Anomaly Engine & Immutable Audit Ledger</small>
+        </div>
+        <div class="soc-status">
+            <a href="/" target="_blank" style="color: var(--accent); text-decoration: none; font-size: 13px;">Commuter Portal &rarr;</a>
+            <div class="badge-pulse">● REAL-TIME SENTINEL ACTIVE</div>
+        </div>
+    </div>
+
+    <div class="metrics-grid">
+        <div class="metric-card danger">
+            <div class="metric-label">Threats Intercepted</div>
+            <div class="metric-val" id="threatCount">0</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Inference Engine Latency</div>
+            <div class="metric-val" style="color: var(--accent);">&lt; 3.2 ms</div>
+        </div>
+        <div class="metric-card purple">
+            <div class="metric-label">Model Pipeline</div>
+            <div class="metric-val" style="font-size: 20px; margin-top: 14px;">TF-IDF + LR</div>
+        </div>
+        <div class="metric-card green">
+            <div class="metric-label">Audit Table Schema</div>
+            <div class="metric-val" style="font-size: 19px; margin-top: 14px; color: var(--success);">3NF (Trigger Locked)</div>
+        </div>
+    </div>
+
+    <div class="charts-grid">
+        <div class="chart-box">
+            <h3>Real-Time Threat Severity Timeline</h3>
+            <div style="height: 200px;"><canvas id="timelineChart"></canvas></div>
+        </div>
+        <div class="chart-box">
+            <h3>Attack Pattern Classifications</h3>
+            <div style="height: 200px; display: flex; justify-content: center;"><canvas id="vectorChart"></canvas></div>
+        </div>
+    </div>
+
+    <div class="sandbox-panel">
+        <div style="font-size: 13px; color: var(--accent); font-weight: bold;">⚡ REAL-TIME PAYLOAD EVALUATION SANDBOX</div>
+        <div class="sandbox-controls">
+            <input type="text" id="sandboxInput" placeholder="Input an SQL payload to test AI model in real time (e.g. ' UNION SELECT @@version --)...">
+            <button class="sandbox-btn" onclick="testPayload()">Inspect Payload</button>
+        </div>
+        <div id="sandboxResult" class="sandbox-result"></div>
+    </div>
+
+    <div class="table-container">
+        <div class="table-header-bar">
+            <input type="text" class="search-filter" id="filterInput" placeholder="Filter by IP, endpoint, or payload..." onkeyup="filterLogs()">
+            <button class="btn-export" onclick="exportLogsToCSV()">📥 Export Immutable Audit CSV</button>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>Log ID</th>
+                    <th>Timestamp</th>
+                    <th>Origin IP</th>
+                    <th>Target Endpoint</th>
+                    <th>Captured Payload</th>
+                    <th>Anomaly Score</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="auditTableBody">
+                <tr><td colspan="7" style="text-align: center; color: var(--muted);">Connecting to Security Audit Bus...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        let cachedLogs = [];
+        let timelineChart, vectorChart;
+
+        function initCharts() {
+            const ctxTimeline = document.getElementById('timelineChart').getContext('2d');
+            timelineChart = new Chart(ctxTimeline, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Threat Anomaly %',
+                        data: [],
+                        borderColor: '#00f0ff',
+                        backgroundColor: 'rgba(0, 240, 255, 0.1)',
+                        fill: true,
+                        tension: 0.35
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { grid: { color: '#131e33' }, ticks: { color: '#64748b' } },
+                        y: { min: 0, max: 100, grid: { color: '#131e33' }, ticks: { color: '#64748b' } }
+                    },
+                    plugins: { legend: { display: false } }
+                }
+            });
+
+            const ctxVector = document.getElementById('vectorChart').getContext('2d');
+            vectorChart = new Chart(ctxVector, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Tautology', 'UNION Select', 'Batch/Stacked', 'Schema Probes'],
+                    datasets: [{
+                        data: [1, 1, 1, 1],
+                        backgroundColor: ['#ff0055', '#a855f7', '#00f0ff', '#facc15'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'right', labels: { color: '#94a3b8', font: { size: 11 } } } }
+                }
+            });
+        }
+
+        async function fetchAuditLogs() {
+            try {
+                const res = await fetch('/admin/logs');
+                const data = await res.json();
+                cachedLogs = data.logs || [];
+                document.getElementById('threatCount').innerText = data.total_intercepted;
+                renderTable(cachedLogs);
+                updateCharts(cachedLogs);
+            } catch(e) { console.error("SOC sync error", e); }
+        }
+
+        function renderTable(logs) {
+            const tbody = document.getElementById('auditTableBody');
+            if (logs.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--muted);">No attacks detected yet. Fire a simulated attack to view live interception.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = '';
+            logs.forEach(log => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="color: var(--accent); font-weight: bold;">#${log.log_id}</td>
+                    <td style="color: var(--muted);">${log.timestamp}</td>
+                    <td><code>${log.client_ip}</code></td>
+                    <td><code>${log.endpoint}</code></td>
+                    <td><span class="payload-text">${log.suspicious_payload}</span></td>
+                    <td style="color: #ff0055; font-weight: bold;">${(log.anomaly_score * 100).toFixed(1)}%</td>
+                    <td><span class="badge-blocked">${log.action_taken}</span></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function updateCharts(logs) {
+            if (logs.length === 0) return;
+            const lastTen = [...logs].reverse().slice(-10);
+            timelineChart.data.labels = lastTen.map(l => l.timestamp.split(' ')[1] || l.timestamp);
+            timelineChart.data.datasets[0].data = lastTen.map(l => l.anomaly_score * 100);
+            timelineChart.update();
+
+            let tautology = 0, union = 0, batch = 0, probes = 0;
+            logs.forEach(l => {
+                const p = l.suspicious_payload.toUpperCase();
+                if (p.includes("1=1") || p.includes("'A'='A") || p.includes("OR")) tautology++;
+                else if (p.includes("UNION")) union++;
+                else if (p.includes(";") || p.includes("DROP")) batch++;
+                else probes++;
+            });
+            vectorChart.data.datasets[0].data = [tautology, union, batch, probes];
+            vectorChart.update();
+        }
+
+        function filterLogs() {
+            const filter = document.getElementById('filterInput').value.toLowerCase();
+            const filtered = cachedLogs.filter(l => 
+                l.suspicious_payload.toLowerCase().includes(filter) ||
+                l.client_ip.toLowerCase().includes(filter) ||
+                l.endpoint.toLowerCase().includes(filter)
+            );
+            renderTable(filtered);
+        }
+
+        async function testPayload() {
+            const input = document.getElementById('sandboxInput').value;
+            if (!input.trim()) return;
+            const box = document.getElementById('sandboxResult');
+            box.style.display = 'block';
+            box.innerHTML = 'Evaluating syntax against character n-gram model...';
+
+            const res = await fetch(`/admin/test-payload?payload=${encodeURIComponent(input)}`);
+            const data = await res.json();
+            const isBlocked = data.action === "BLOCK";
+            box.innerHTML = `
+                <strong>Analysis Result:</strong> 
+                Anomaly Score: <span style="color:${isBlocked ? '#ff0055':'#00ff88'}">${(data.anomaly_score * 100).toFixed(2)}%</span> | 
+                Threat Level: <span style="color:${isBlocked ? '#ff0055':'#00ff88'}">${data.threat_level}</span> | 
+                Action: <strong>${data.action}</strong>
+            `;
+        }
+
+        function exportLogsToCSV() {
+            if (cachedLogs.length === 0) { alert("No logs to export!"); return; }
+            let csv = "Log ID,Timestamp,Client IP,Endpoint,Flagged Payload,Anomaly Score,Action Taken\n";
+            cachedLogs.forEach(l => {
+                csv += `"${l.log_id}","${l.timestamp}","${l.client_ip}","${l.endpoint}","${l.suspicious_payload.replace(/"/g, '""')}","${l.anomaly_score}","${l.action_taken}"\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `SQLi_Audit_Ledger_${new Date().toISOString().slice(0,10)}.csv`;
+            a.click();
+        }
+
+        window.onload = () => {
+            initCharts();
+            fetchAuditLogs();
+            setInterval(fetchAuditLogs, 2500);
+        };
+    </script>
+</body>
+</html>
