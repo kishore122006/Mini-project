@@ -1,16 +1,8 @@
 @echo off
-title Transport SQLi Shield Admin & SOC
 cd /d "%~dp0"
 
-:: Kill any old instance running on port 8001
-for /f "tokens=5" %%a in ('netstat -aon ^| findstr :8001') do taskkill /f /pid %%a >nul 2>&1
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8001 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }"
 
-:: Start Admin Backend (Port 8001) minimized in background
-start /min cmd /c "uvicorn admin_app:app --port 8001"
-
-:: Wait 2 seconds for server to start
-timeout /t 2 /nobreak >nul
-
-:: Launch directly as an isolated desktop app window
-start msedge --app=http://127.0.0.1:8001/
-exit
+start "Admin SOC Server" /min cmd /c "cd /d "%~dp0" && python -m uvicorn admin_app:app --host 127.0.0.1 --port 8001"
+timeout /t 3 /nobreak >nul
+start "" msedge --app=http://127.0.0.1:8001/

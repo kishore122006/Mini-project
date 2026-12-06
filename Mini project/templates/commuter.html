@@ -1,297 +1,586 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NagarTransit | Unified Commuter Portal</title>
+    <title>Transport SQLi Shield // Commuter Portal</title>
     <style>
-        :root {
-            --primary: #38bdf8;
-            --primary-glow: rgba(56, 189, 248, 0.35);
-            --bg: #090e17;
-            --surface: #111a2d;
-            --surface-card: #18233c;
-            --border: #233454;
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --danger: #ef4444;
-            --success: #10b981;
-            --accent-purple: #818cf8;
+        :root[data-theme="dark"] {
+            --bg: #060913;
+            --panel: #0d1527;
+            --panel-2: #111d38;
+            --border: #1e2e4a;
+            --accent: #00f0ff;
+            --accent-2: #0284c7;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --success: #00e68a;
+            --danger: #ff3366;
         }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: var(--bg); color: var(--text-main); margin: 0; }
-        .navbar { display: flex; justify-content: space-between; align-items: center; padding: 16px 36px; background: rgba(17, 26, 45, 0.85); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 100; }
-        .brand { font-size: 20px; font-weight: 800; color: white; display: flex; align-items: center; gap: 8px; }
-        .brand span { color: var(--primary); }
-        .nav-actions { display: flex; align-items: center; gap: 12px; }
-        .btn { padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; transition: 0.2s; text-decoration: none; }
-        .btn-primary { background: linear-gradient(135deg, #0284c7, #0ea5e9); color: white; }
-        .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text-main); }
-        .btn-outline:hover { background: var(--surface-card); }
-        .btn-danger { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
-        .hero { max-width: 1050px; margin: 30px auto 20px; padding: 0 20px; }
-        .search-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.45); }
-        .mode-tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 14px; }
-        .mode-tab { background: transparent; border: none; color: var(--text-muted); font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 8px; cursor: pointer; }
-        .mode-tab.active { background: var(--surface-card); color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
-        .search-grid { display: grid; grid-template-columns: 2fr 2fr 1.5fr 1.5fr auto; gap: 12px; align-items: end; }
-        @media (max-width: 900px) { .search-grid { grid-template-columns: 1fr; } }
-        .input-group label { display: block; font-size: 11px; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; font-weight: 700; }
-        .input-group input, .input-group select { width: 100%; box-sizing: border-box; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; color: white; font-size: 14px; }
-        .banner { margin: 20px auto 0; max-width: 1010px; padding: 14px 20px; border-radius: 10px; font-size: 14px; display: none; }
-        .banner-danger { background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); color: #fca5a5; }
-        .results-container { max-width: 1050px; margin: 30px auto 60px; padding: 0 20px; }
-        .results-grid { display: grid; gap: 14px; margin-top: 18px; }
-        .trip-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; }
-        .mode-badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; }
-        .badge-FLIGHT { background: rgba(56, 189, 248, 0.2); color: var(--primary); }
-        .badge-TRAIN { background: rgba(129, 140, 248, 0.2); color: var(--accent-purple); }
-        .badge-BUS { background: rgba(16, 185, 129, 0.2); color: var(--success); }
-        .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 200; }
-        .modal-content { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 28px; width: 100%; max-width: 440px; }
-        .exploit-panel { position: fixed; bottom: 20px; right: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; display: flex; align-items: center; gap: 10px; z-index: 99; }
+        :root[data-theme="light"] {
+            --bg: #f1f5f9;
+            --panel: #ffffff;
+            --panel-2: #e2e8f0;
+            --border: #cbd5e1;
+            --accent: #0284c7;
+            --accent-2: #0369a1;
+            --text: #0f172a;
+            --muted: #475569;
+            --success: #059669;
+            --danger: #dc2626;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            transition: background-color 0.2s, color 0.2s;
+        }
+        .topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            padding: 16px 28px;
+            background: var(--panel);
+            border-bottom: 1px solid var(--border);
+        }
+        .brand {
+            font-size: 20px;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            color: var(--accent);
+        }
+        .brand span { color: var(--text); }
+        .nav-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .btn {
+            background: var(--panel-2);
+            color: var(--text);
+            border: 1px solid var(--border);
+            padding: 9px 15px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-2), var(--accent));
+            color: #ffffff;
+            border: none;
+        }
+        .container {
+            max-width: 1120px;
+            margin: 28px auto;
+            padding: 0 20px 48px;
+        }
+        .search-card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 22px;
+            margin-bottom: 24px;
+        }
+        .mode-tabs {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 18px;
+        }
+        .mode-btn {
+            background: var(--bg);
+            color: var(--muted);
+            border: 1px solid var(--border);
+            padding: 8px 16px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .mode-btn.active {
+            background: var(--panel-2);
+            color: var(--accent);
+            border-color: var(--accent);
+        }
+        .search-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 14px;
+            align-items: end;
+        }
+        @media (max-width: 760px) {
+            .search-grid { grid-template-columns: 1fr; }
+        }
+        label {
+            display: block;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            color: var(--muted);
+            margin-bottom: 6px;
+        }
+        input {
+            width: 100%;
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            padding: 11px 13px;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+        .section-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 14px;
+        }
+        .section-head h2 { margin: 0; font-size: 18px; }
+        .muted { color: var(--muted); font-size: 13px; }
+        .trip-list {
+            display: grid;
+            gap: 14px;
+        }
+        .trip-card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 18px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+        .trip-route { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+        .trip-meta { font-size: 13px; color: var(--muted); }
+        .trip-right {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+        }
+        .fare { font-size: 19px; font-weight: 800; color: var(--accent); }
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(2, 6, 23, 0.72);
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            z-index: 50;
+        }
+        .modal-backdrop.open { display: flex; }
+        .modal-card {
+            width: 100%;
+            max-width: 440px;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 24px;
+        }
+        .modal-card.wide { max-width: 680px; }
+        .modal-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 14px;
+        }
+        .modal-top h3 { margin: 0; font-size: 18px; }
+        .field { margin-bottom: 12px; }
+        .tabs-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+        .err-text { color: var(--danger); font-size: 13px; min-height: 18px; margin-top: 8px; }
+        .ok-text { color: var(--success); font-size: 13px; min-height: 18px; margin-top: 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td {
+            padding: 10px 8px;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+            font-size: 13px;
+        }
+        th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
     </style>
 </head>
 <body>
-    <nav class="navbar">
-        <div class="brand">🚆 Nagar<span>Transit</span></div>
+    <header class="topbar">
+        <div class="brand">Nagar<span>Transit</span></div>
         <div class="nav-actions">
-            <button class="btn btn-outline" onclick="openBookingsModal()">🎟️ My Bookings</button>
-            <div id="authActions">
-                <button class="btn btn-outline" onclick="openLoginModal()" id="loginBtn">👤 Sign In</button>
-            </div>
-            <a href="/dashboard" target="_blank" class="btn btn-primary">🛡️ SOC Threat Monitor &rarr;</a>
+            <span id="userBadge" class="muted"></span>
+            <button type="button" class="btn" onclick="openBookingsModal()">My Bookings</button>
+            <button type="button" class="btn btn-primary" id="authActionBtn" onclick="openAuthModal()">Sign In</button>
+            <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()">Light Theme</button>
         </div>
-    </nav>
+    </header>
 
-    <div class="hero">
-        <div class="search-card">
+    <main class="container">
+        <section class="search-card">
             <div class="mode-tabs">
-                <button class="mode-tab active" onclick="switchMode('ALL', this)">🌐 All Transport</button>
-                <button class="mode-tab" onclick="switchMode('FLIGHT', this)">✈️ Flights</button>
-                <button class="mode-tab" onclick="switchMode('TRAIN', this)">🚆 Metro & Trains</button>
-                <button class="mode-tab" onclick="switchMode('BUS', this)">🚌 Intercity Buses</button>
+                <button type="button" class="mode-btn active" data-mode="ALL" onclick="selectMode('ALL', this)">All Transport</button>
+                <button type="button" class="mode-btn" data-mode="FLIGHT" onclick="selectMode('FLIGHT', this)">Flights</button>
+                <button type="button" class="mode-btn" data-mode="TRAIN" onclick="selectMode('TRAIN', this)">Metro &amp; Trains</button>
+                <button type="button" class="mode-btn" data-mode="BUS" onclick="selectMode('BUS', this)">Intercity Buses</button>
             </div>
-            <div class="search-grid">
-                <div class="input-group">
-                    <label>From (Origin Hub)</label>
-                    <input type="text" id="originInput" placeholder="e.g. Majestic, Airport, BLR" value="Majestic">
+            <form class="search-grid" onsubmit="searchTrips(event)">
+                <div>
+                    <label for="originInput">Origin Hub</label>
+                    <input type="text" id="originInput" placeholder="e.g. Majestic, Kempegowda">
                 </div>
-                <div class="input-group">
-                    <label>To (Destination)</label>
-                    <input type="text" id="destInput" placeholder="e.g. Delhi, Electronic City">
+                <div>
+                    <label for="destInput">Destination Hub</label>
+                    <input type="text" id="destInput" placeholder="e.g. Electronic City, Delhi">
                 </div>
-                <div class="input-group">
-                    <label>Departure Date</label>
-                    <input type="date" id="depDate">
-                </div>
-                <div class="input-group">
-                    <label>Return (Optional)</label>
-                    <input type="date" id="retDate">
-                </div>
-                <button class="btn btn-primary" style="height: 44px;" onclick="executeSearch()">Search</button>
+                <button type="submit" class="btn btn-primary" style="padding: 11px 22px;">Search</button>
+            </form>
+        </section>
+
+        <div class="section-head">
+            <h2>Available Transit Schedules</h2>
+            <span id="tripCountLabel" class="muted">Loading schedules...</span>
+        </div>
+        <div id="tripsContainer" class="trip-list"></div>
+    </main>
+
+    <div id="authModal" class="modal-backdrop">
+        <div class="modal-card">
+            <div class="modal-top">
+                <h3>Commuter Account</h3>
+                <button type="button" class="btn" onclick="closeModal('authModal')">Close</button>
             </div>
+            <div class="tabs-row">
+                <button type="button" class="btn btn-primary" id="tabLoginBtn" onclick="switchAuthTab('login')">Sign In</button>
+                <button type="button" class="btn" id="tabRegisterBtn" onclick="switchAuthTab('register')">Create Account</button>
+            </div>
+
+            <form id="loginForm" onsubmit="submitLogin(event)">
+                <div class="field">
+                    <label for="loginIdentifier">Username or Email</label>
+                    <input type="text" id="loginIdentifier" required>
+                </div>
+                <div class="field">
+                    <label for="loginPassword">Password</label>
+                    <input type="password" id="loginPassword" required>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Sign In</button>
+                <div id="loginMsg" class="err-text"></div>
+            </form>
+
+            <form id="registerForm" style="display: none;" onsubmit="submitRegister(event)">
+                <div class="field">
+                    <label for="regFullName">Full Name</label>
+                    <input type="text" id="regFullName" placeholder="Optional">
+                </div>
+                <div class="field">
+                    <label for="regUsername">Username</label>
+                    <input type="text" id="regUsername" minlength="3" required>
+                </div>
+                <div class="field">
+                    <label for="regEmail">Email</label>
+                    <input type="email" id="regEmail" required>
+                </div>
+                <div class="field">
+                    <label for="regPassword">Password</label>
+                    <input type="password" id="regPassword" minlength="6" required>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Create Account</button>
+                <div id="regMsg" class="err-text"></div>
+            </form>
         </div>
     </div>
 
-    <div id="alertBanner" class="banner"></div>
-
-    <div class="results-container">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-            <h3 style="margin: 0; font-size: 18px;">Available Transit Schedules</h3>
-            <span style="font-size: 12px; color: var(--text-muted);" id="resultsCount">Loading schedules...</span>
-        </div>
-        <div class="results-grid" id="tripsList"></div>
-    </div>
-
-    <!-- Quick SQLi Test Drawer for Viva -->
-    <div class="exploit-panel">
-        <span style="font-size: 12px; font-weight: bold; color: #fca5a5;">⚡ Viva Demo Injection:</span>
-        <select id="attackPreset" style="background: var(--bg); border: 1px solid var(--border); color: white; padding: 6px 10px; border-radius: 6px; font-size: 12px;">
-            <option value="' OR 1=1 --">Tautology (' OR 1=1 --)</option>
-            <option value="' UNION SELECT null, username, email, null, null, null, null, null, null, null, null FROM users --">UNION Exfiltration</option>
-            <option value="1; DROP TABLE bookings; --">Batched Drop Query</option>
-        </select>
-        <button class="btn btn-danger" onclick="fireAttackSimulation()">Inject</button>
-    </div>
-
-    <!-- Login Modal -->
-    <div class="modal-backdrop" id="loginModal">
-        <div class="modal-content">
-            <h3 style="margin-top: 0; color: var(--primary);">Commuter Login</h3>
-            <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">Select a registered transit commuter profile:</p>
-            <div class="input-group" style="margin-bottom: 14px;">
-                <label>Select Commuter Account</label>
-                <select id="loginRole">
-                    <option value="2|Ravi Kumar">Ravi Kumar (Commuter ID: 2)</option>
-                    <option value="1|Kishore V">Vadlamudi Kishore (Admin ID: 1)</option>
-                </select>
+    <div id="bookingsModal" class="modal-backdrop">
+        <div class="modal-card wide">
+            <div class="modal-top">
+                <h3>My Bookings</h3>
+                <button type="button" class="btn" onclick="closeModal('bookingsModal')">Close</button>
             </div>
-            <button class="btn btn-primary" style="width: 100%; justify-content: center; height: 42px;" onclick="confirmLogin()">Log In</button>
-        </div>
-    </div>
-
-    <!-- My Bookings Modal -->
-    <div class="modal-backdrop" id="bookingsModal">
-        <div class="modal-content" style="max-width: 560px;">
-            <h3 style="margin-top: 0; color: var(--primary);">My Reserved E-Tickets</h3>
-            <div id="userBookingsList" style="max-height: 360px; overflow-y: auto; display: grid; gap: 10px;"></div>
-            <button class="btn btn-outline" style="width: 100%; margin-top: 14px; justify-content: center;" onclick="closeBookingsModal()">Close</button>
+            <div id="bookingsContent" class="muted">Loading bookings...</div>
         </div>
     </div>
 
     <script>
-        let currentMode = "ALL";
-        // User session starts as null (not logged in)
-        let activeUser = null; 
-        document.getElementById('depDate').value = new Date().toISOString().split('T')[0];
+        let selectedMode = "ALL";
+        let currentUser = null;
 
-        function switchMode(mode, element) {
-            currentMode = mode;
-            document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
-            element.classList.add('active');
-            executeSearch();
+        function escapeHtml(value) {
+            return String(value ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
         }
 
-        async function executeSearch(overrideOrigin = null) {
-            const origin = overrideOrigin !== null ? overrideOrigin : document.getElementById('originInput').value;
-            const dest = document.getElementById('destInput').value;
-            const banner = document.getElementById('alertBanner');
-            const list = document.getElementById('tripsList');
-            const countText = document.getElementById('resultsCount');
+        function applyTheme(theme) {
+            document.documentElement.setAttribute("data-theme", theme);
+            localStorage.setItem("commuter_theme", theme);
+            document.getElementById("themeBtn").innerText = theme === "dark" ? "Light Theme" : "Dark Theme";
+        }
+
+        function toggleTheme() {
+            const cur = document.documentElement.getAttribute("data-theme") || "dark";
+            applyTheme(cur === "dark" ? "light" : "dark");
+        }
+
+        function openModal(id) {
+            document.getElementById(id).classList.add("open");
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.remove("open");
+        }
+
+        function switchAuthTab(mode) {
+            const isLogin = mode === "login";
+            document.getElementById("loginForm").style.display = isLogin ? "block" : "none";
+            document.getElementById("registerForm").style.display = isLogin ? "none" : "block";
+            document.getElementById("tabLoginBtn").className = isLogin ? "btn btn-primary" : "btn";
+            document.getElementById("tabRegisterBtn").className = !isLogin ? "btn btn-primary" : "btn";
+            document.getElementById("loginMsg").innerText = "";
+            document.getElementById("regMsg").innerText = "";
+        }
+
+        function renderSessionUI() {
+            const badge = document.getElementById("userBadge");
+            const authBtn = document.getElementById("authActionBtn");
+            if (currentUser) {
+                badge.innerText = `Signed in: ${currentUser.username}`;
+                authBtn.innerText = "Sign Out";
+                authBtn.onclick = logoutCommuter;
+            } else {
+                badge.innerText = "Guest";
+                authBtn.innerText = "Sign In";
+                authBtn.onclick = openAuthModal;
+            }
+        }
+
+        async function refreshSession() {
+            try {
+                const res = await fetch("/api/v1/auth/session");
+                const data = await res.json();
+                currentUser = data.authenticated ? data.user : null;
+            } catch (_) {
+                currentUser = null;
+            }
+            renderSessionUI();
+        }
+
+        function openAuthModal() {
+            switchAuthTab("login");
+            openModal("authModal");
+        }
+
+        async function submitLogin(e) {
+            e.preventDefault();
+            const msgEl = document.getElementById("loginMsg");
+            msgEl.innerText = "";
+            try {
+                const fd = new FormData();
+                fd.append("identifier", document.getElementById("loginIdentifier").value);
+                fd.append("password", document.getElementById("loginPassword").value);
+                const res = await fetch("/api/v1/auth/login", { method: "POST", body: fd });
+                const rawText = await res.text();
+                let data = {};
+                try {
+                    data = JSON.parse(rawText);
+                } catch (_) {
+                    data = { error: rawText || `Server error (${res.status})` };
+                }
+                if (!res.ok) {
+                    msgEl.innerText = data.error || data.reason || `Sign in failed (${res.status}).`;
+                    return;
+                }
+                currentUser = data.user;
+                renderSessionUI();
+                document.getElementById("loginForm").reset();
+                closeModal("authModal");
+            } catch (err) {
+                msgEl.innerText = `Request error: ${err.message || "Unable to reach server."}`;
+            }
+        }
+
+        async function submitRegister(e) {
+            e.preventDefault();
+            const msgEl = document.getElementById("regMsg");
+            msgEl.innerText = "";
+            try {
+                const fd = new FormData();
+                fd.append("full_name", document.getElementById("regFullName").value);
+                fd.append("username", document.getElementById("regUsername").value);
+                fd.append("email", document.getElementById("regEmail").value);
+                fd.append("password", document.getElementById("regPassword").value);
+                const res = await fetch("/api/v1/auth/register", { method: "POST", body: fd });
+                const rawText = await res.text();
+                let data = {};
+                try {
+                    data = JSON.parse(rawText);
+                } catch (_) {
+                    data = { error: rawText || `Server error (${res.status})` };
+                }
+                if (!res.ok) {
+                    msgEl.innerText = data.error || data.reason || `Registration failed (${res.status}).`;
+                    return;
+                }
+                currentUser = data.user;
+                renderSessionUI();
+                document.getElementById("registerForm").reset();
+                closeModal("authModal");
+            } catch (err) {
+                msgEl.innerText = `Request error: ${err.message || "Unable to reach server."}`;
+            }
+        }
+
+        async function logoutCommuter() {
+            await fetch("/api/v1/auth/logout", { method: "POST" });
+            currentUser = null;
+            renderSessionUI();
+        }
+
+        function selectMode(mode, btn) {
+            selectedMode = mode;
+            document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            searchTrips();
+        }
+
+        async function searchTrips(event) {
+            if (event) event.preventDefault();
+            const origin = document.getElementById("originInput").value.trim();
+            const destination = document.getElementById("destInput").value.trim();
+            const params = new URLSearchParams({
+                origin,
+                destination,
+                mode: selectedMode,
+            });
+            const countEl = document.getElementById("tripCountLabel");
+            const listEl = document.getElementById("tripsContainer");
+            countEl.innerText = "Loading schedules...";
 
             try {
-                const res = await fetch(`/api/v1/trips/search?origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(dest)}&mode=${currentMode}`);
+                const res = await fetch(`/api/v1/trips/search?${params.toString()}`);
                 const data = await res.json();
-
-                if (res.status === 403) {
-                    banner.className = "banner banner-danger";
-                    banner.style.display = "block";
-                    banner.innerHTML = `<strong>🛡️️ [SHIELD INTERCEPTION] ${data.reason}</strong><br><small>Confidence: ${(data.anomaly_confidence * 100).toFixed(1)}% | Flagged: <code>${data.flagged_input}</code></small>`;
-                    list.innerHTML = '';
-                    countText.innerText = 'Blocked by AI Shield';
+                if (!res.ok) {
+                    countEl.innerText = "Request blocked or failed";
+                    listEl.innerHTML = `<div class="trip-card"><span class="err-text">${escapeHtml(data.reason || data.error || "Unable to load trips.")}</span></div>`;
                     return;
                 }
-
-                banner.style.display = "none";
-                countText.innerText = `${data.count} routes found`;
-
-                if (data.count === 0) {
-                    list.innerHTML = '<div style="text-align:center; color:var(--text-muted); padding:30px;">No trips matching your query.</div>';
-                    return;
-                }
-
-                list.innerHTML = '';
-                data.trips.forEach(t => {
-                    const icon = t.mode === 'FLIGHT' ? '✈️' : (t.mode === 'TRAIN' ? '🚆' : '🚌');
-                    list.innerHTML += `
-                        <div class="trip-card">
-                            <div>
-                                <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
-                                    <span class="mode-badge badge-${t.mode}">${icon} ${t.mode}</span>
-                                    <span style="font-size:12px; color:var(--text-muted);">${t.route_code} • ${t.vehicle_reg_no}</span>
-                                </div>
-                                <div style="font-size:17px; font-weight:700;">${t.origin} &rarr; ${t.destination}</div>
-                                <div style="font-size:13px; color:var(--text-muted); margin-top:4px;">
-                                    ${t.vehicle_type} | Dep: <strong>${t.departure_time}</strong> — Arr: <strong>${t.arrival_time}</strong>
-                                </div>
-                            </div>
-                            <div style="text-align:right;">
-                                <div style="font-size:22px; font-weight:800; color:var(--primary);">₹${t.base_fare.toFixed(2)}</div>
-                                <div style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">${t.available_seats} seats remaining</div>
-                                <button class="btn btn-primary" onclick="handleBookClick(${t.trip_id})">Book Ticket</button>
-                            </div>
-                        </div>
-                    `;
-                });
-            } catch(e) { console.error(e); }
+                const trips = data.trips || [];
+                countEl.innerText = `${trips.length} schedule(s) found`;
+                renderTrips(trips);
+            } catch (_) {
+                countEl.innerText = "Error loading schedules";
+                listEl.innerHTML = '<div class="trip-card"><span class="err-text">Network error while loading schedules.</span></div>';
+            }
         }
 
-        // Authentication enforcement
-        function handleBookClick(tripId) {
-            if (!activeUser) {
-                alert("⚠️ Please sign in to book a transit ticket.");
-                openLoginModal();
+        function renderTrips(trips) {
+            const listEl = document.getElementById("tripsContainer");
+            if (!trips.length) {
+                listEl.innerHTML = '<div class="trip-card"><span class="muted">No matching schedules found.</span></div>';
                 return;
             }
-            bookTrip(tripId);
+            listEl.innerHTML = "";
+            trips.forEach(t => {
+                const card = document.createElement("div");
+                card.className = "trip-card";
+                const disabled = Number(t.available_seats) <= 0 ? "disabled" : "";
+                card.innerHTML = `
+                    <div>
+                        <div class="trip-route">${escapeHtml(t.origin)} &rarr; ${escapeHtml(t.destination)}</div>
+                        <div class="trip-meta">
+                            Route ${escapeHtml(t.route_code)} &bull; ${escapeHtml(t.mode)} (${escapeHtml(t.vehicle_type)}) &bull;
+                            ${escapeHtml(t.departure_time)} - ${escapeHtml(t.arrival_time)} &bull;
+                            ${escapeHtml(t.available_seats)} seats left
+                        </div>
+                    </div>
+                    <div class="trip-right">
+                        <div class="fare">&#8377;${Number(t.base_fare).toFixed(2)}</div>
+                        <button type="button" class="btn btn-primary" ${disabled} onclick="bookTrip(${Number(t.trip_id)})">Book Ticket</button>
+                    </div>
+                `;
+                listEl.appendChild(card);
+            });
         }
 
         async function bookTrip(tripId) {
-            const formData = new FormData();
-            formData.append('trip_id', tripId);
-            formData.append('user_id', activeUser.id);
-
-            const res = await fetch('/api/v1/tickets/book', { method: 'POST', body: formData });
-            const data = await res.json();
-            if (data.status === 'confirmed') {
-                alert(`🎉 TICKET RESERVED!\n\nPassenger: ${activeUser.name}\nMode: ${data.mode}\nTicket Number: ${data.ticket_number}\nSeat: ${data.seat}\nFare: ₹${data.fare}`);
-                executeSearch();
-            } else {
-                alert(`Booking failed: ${data.error}`);
+            if (!currentUser) {
+                openAuthModal();
+                return;
             }
-        }
-
-        function fireAttackSimulation() {
-            const payload = document.getElementById('attackPreset').value;
-            document.getElementById('originInput').value = payload;
-            executeSearch(payload);
-        }
-
-        // Auth & Modal Handlers
-        function openLoginModal() { document.getElementById('loginModal').style.display = 'flex'; }
-        function closeLoginModal() { document.getElementById('loginModal').style.display = 'none'; }
-
-        function confirmLogin() {
-            const [id, name] = document.getElementById('loginRole').value.split('|');
-            activeUser = { id: parseInt(id), name: name };
-            document.getElementById('authActions').innerHTML = `
-                <span style="font-size:13px; color:var(--primary); font-weight:bold;">👤 ${name}</span>
-                <button class="btn btn-danger" style="padding:6px 12px; font-size:12px;" onclick="logout()">Logout</button>
-            `;
-            closeLoginModal();
-        }
-
-        function logout() {
-            activeUser = null;
-            document.getElementById('authActions').innerHTML = `
-                <button class="btn btn-outline" onclick="openLoginModal()" id="loginBtn">👤 Sign In</button>
-            `;
+            const fd = new FormData();
+            fd.append("trip_id", String(tripId));
+            const res = await fetch("/api/v1/tickets/book", { method: "POST", body: fd });
+            const data = await res.json();
+            if (!res.ok) {
+                alert(data.error || data.reason || "Booking failed.");
+                return;
+            }
+            alert(`Confirmed: Ticket ${data.ticket_number} | Seat #${data.seat} | Fare ₹${Number(data.fare).toFixed(2)}`);
+            searchTrips();
         }
 
         async function openBookingsModal() {
-            if (!activeUser) {
-                alert("⚠️ Sign in first to view your active bookings.");
-                openLoginModal();
+            if (!currentUser) {
+                openAuthModal();
                 return;
             }
-            document.getElementById('bookingsModal').style.display = 'flex';
-            const container = document.getElementById('userBookingsList');
-            container.innerHTML = '<div style="text-align:center; padding:20px;">Fetching bookings...</div>';
-
-            const res = await fetch(`/api/v1/commuter/bookings?user_id=${activeUser.id}`);
+            openModal("bookingsModal");
+            const box = document.getElementById("bookingsContent");
+            box.innerHTML = "Loading bookings...";
+            const res = await fetch("/api/v1/commuter/bookings");
             const data = await res.json();
-            if (!data.bookings || data.bookings.length === 0) {
-                container.innerHTML = `<div style="text-align:center; color:var(--text-muted); padding:30px;">No bookings found for ${activeUser.name}.</div>`;
+            if (!res.ok) {
+                box.innerHTML = `<span class="err-text">${escapeHtml(data.error || "Unable to load bookings.")}</span>`;
                 return;
             }
-
-            container.innerHTML = '';
-            data.bookings.forEach(b => {
-                container.innerHTML += `
-                    <div style="background:var(--surface-card); border:1px solid var(--border); border-radius:8px; padding:12px;">
-                        <div style="display:flex; justify-content:space-between;">
-                            <strong style="color:var(--primary); font-family:monospace;">${b.ticket_number}</strong>
-                            <span style="font-size:12px; color:var(--success); font-weight:bold;">${b.payment_status}</span>
-                        </div>
-                        <div style="font-size:14px; font-weight:600; margin-top:4px;">${b.origin} &rarr; ${b.destination}</div>
-                        <div style="font-size:12px; color:var(--text-muted);">Seat ${b.seat_number} • ₹${b.fare_paid} • ${b.vehicle_type}</div>
-                    </div>
+            const rows = data.bookings || [];
+            if (!rows.length) {
+                box.innerHTML = '<span class="muted">No tickets booked yet.</span>';
+                return;
+            }
+            let html = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Ticket</th>
+                            <th>Route</th>
+                            <th>Seat</th>
+                            <th>Fare</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            rows.forEach(b => {
+                html += `
+                    <tr>
+                        <td><strong>${escapeHtml(b.ticket_number)}</strong></td>
+                        <td>${escapeHtml(b.origin)} &rarr; ${escapeHtml(b.destination)}</td>
+                        <td>#${escapeHtml(b.seat_number)}</td>
+                        <td>&#8377;${Number(b.fare_paid).toFixed(2)}</td>
+                        <td>${escapeHtml(b.payment_status)}</td>
+                    </tr>
                 `;
             });
+            html += "</tbody></table>";
+            box.innerHTML = html;
         }
-        function closeBookingsModal() { document.getElementById('bookingsModal').style.display = 'none'; }
 
-        executeSearch();
+        window.onload = async () => {
+            applyTheme(localStorage.getItem("commuter_theme") || "dark");
+            await refreshSession();
+            await searchTrips();
+        };
     </script>
 </body>
 </html>

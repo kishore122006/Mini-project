@@ -54,11 +54,11 @@
     <div class="header">
         <div class="title-area">
             <h1>TRANSPORT SQLi SHIELD // NEXTGEN SOC</h1>
-            <small style="color:var(--muted);">Autonomous AI Anomaly Engine & Immutable Audit Ledger</small>
+            <small style="color:var(--muted);">Autonomous AI Anomaly Engine &amp; Immutable Audit Ledger</small>
         </div>
         <div class="soc-status">
             <a href="/" target="_blank" style="color: var(--accent); text-decoration: none; font-size: 13px;">Commuter Portal &rarr;</a>
-            <div class="badge-pulse">● REAL-TIME SENTINEL ACTIVE</div>
+            <div class="badge-pulse">REAL-TIME SENTINEL ACTIVE</div>
         </div>
     </div>
 
@@ -93,9 +93,9 @@
     </div>
 
     <div class="sandbox-panel">
-        <div style="font-size: 13px; color: var(--accent); font-weight: bold;">⚡ REAL-TIME PAYLOAD EVALUATION SANDBOX</div>
+        <div style="font-size: 13px; color: var(--accent); font-weight: bold;">REAL-TIME PAYLOAD EVALUATION SANDBOX</div>
         <div class="sandbox-controls">
-            <input type="text" id="sandboxInput" placeholder="Input an SQL payload to test AI model in real time (e.g. ' UNION SELECT @@version --)...">
+            <input type="text" id="sandboxInput" placeholder="Input an SQL payload to test AI model in real time...">
             <button class="sandbox-btn" onclick="testPayload()">Inspect Payload</button>
         </div>
         <div id="sandboxResult" class="sandbox-result"></div>
@@ -104,7 +104,7 @@
     <div class="table-container">
         <div class="table-header-bar">
             <input type="text" class="search-filter" id="filterInput" placeholder="Filter by IP, endpoint, or payload..." onkeyup="filterLogs()">
-            <button class="btn-export" onclick="exportLogsToCSV()">📥 Export Immutable Audit CSV</button>
+            <button class="btn-export" onclick="exportLogsToCSV()">Export Immutable Audit CSV</button>
         </div>
         <table>
             <thead>
@@ -160,7 +160,7 @@
                 data: {
                     labels: ['Tautology', 'UNION Select', 'Batch/Stacked', 'Schema Probes'],
                     datasets: [{
-                        data: [1, 1, 1, 1],
+                        data: [0, 0, 0, 0],
                         backgroundColor: ['#ff0055', '#a855f7', '#00f0ff', '#facc15'],
                         borderWidth: 0
                     }]
@@ -187,7 +187,7 @@
         function renderTable(logs) {
             const tbody = document.getElementById('auditTableBody');
             if (logs.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--muted);">No attacks detected yet. Fire a simulated attack to view live interception.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--muted);">No attacks detected yet.</td></tr>';
                 return;
             }
             tbody.innerHTML = '';
@@ -207,18 +207,19 @@
         }
 
         function updateCharts(logs) {
-            if (logs.length === 0) return;
+            if (!timelineChart || !vectorChart) return;
             const lastTen = [...logs].reverse().slice(-10);
-            timelineChart.data.labels = lastTen.map(l => l.timestamp.split(' ')[1] || l.timestamp);
-            timelineChart.data.datasets[0].data = lastTen.map(l => l.anomaly_score * 100);
+            timelineChart.data.labels = lastTen.map(l => String(l.timestamp).split(' ')[1] || l.timestamp);
+            timelineChart.data.datasets[0].data = lastTen.map(l => Number(l.anomaly_score) * 100);
             timelineChart.update();
 
             let tautology = 0, union = 0, batch = 0, probes = 0;
             logs.forEach(l => {
-                const p = l.suspicious_payload.toUpperCase();
-                if (p.includes("1=1") || p.includes("'A'='A") || p.includes("OR")) tautology++;
-                else if (p.includes("UNION")) union++;
-                else if (p.includes(";") || p.includes("DROP")) batch++;
+                const p = String(l.suspicious_payload || '').toUpperCase();
+                if (/\bUNION\b/.test(p)) union++;
+                else if (p.includes(';') || /\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|SHUTDOWN)\b/.test(p)) batch++;
+                else if (/\b(SLEEP|WAITFOR\s+DELAY|ORDER\s+BY|GROUP\s+BY|HAVING|INFORMATION_SCHEMA|SQLITE_VERSION)\b/.test(p)) probes++;
+                else if (p.includes('1=1') || p.includes("'='") || /\b(OR|AND)\b\s+\S+\s*=/.test(p)) tautology++;
                 else probes++;
             });
             vectorChart.data.datasets[0].data = [tautology, union, batch, probes];
@@ -227,7 +228,7 @@
 
         function filterLogs() {
             const filter = document.getElementById('filterInput').value.toLowerCase();
-            const filtered = cachedLogs.filter(l => 
+            const filtered = cachedLogs.filter(l =>
                 l.suspicious_payload.toLowerCase().includes(filter) ||
                 l.client_ip.toLowerCase().includes(filter) ||
                 l.endpoint.toLowerCase().includes(filter)
@@ -246,9 +247,9 @@
             const data = await res.json();
             const isBlocked = data.action === "BLOCK";
             box.innerHTML = `
-                <strong>Analysis Result:</strong> 
-                Anomaly Score: <span style="color:${isBlocked ? '#ff0055':'#00ff88'}">${(data.anomaly_score * 100).toFixed(2)}%</span> | 
-                Threat Level: <span style="color:${isBlocked ? '#ff0055':'#00ff88'}">${data.threat_level}</span> | 
+                <strong>Analysis Result:</strong>
+                Anomaly Score: <span style="color:${isBlocked ? '#ff0055':'#00ff88'}">${(data.anomaly_score * 100).toFixed(2)}%</span> |
+                Threat Level: <span style="color:${isBlocked ? '#ff0055':'#00ff88'}">${data.threat_level}</span> |
                 Action: <strong>${data.action}</strong>
             `;
         }
