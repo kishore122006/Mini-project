@@ -1,7 +1,11 @@
+from pathlib import Path
 import re
+import time
+import joblib
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
+MODEL_PATH = Path(__file__).resolve().parent / "sqli_detector_model.joblib"
 
 BENIGN_SAMPLES = [
     "Majestic",
@@ -115,46 +119,87 @@ MALICIOUS_SAMPLES = [
     "1 UNION SELECT 1,2,3",
 ]
 
+HEURISTIC_RULES: list[tuple[str, str]] = [
+    ("UNION Select", r"\bUNION\b\s+(ALL\s+)?\bSELECT\b"),
+    ("Batch/Stacked", r"\b(DROP|TRUNCATE|ALTER|DELETE|INSERT|UPDATE|SHUTDOWN)\b\s+\b(TABLE|DATABASE|FROM|INTO|USERS|BOOKINGS|TRIPS|ROUTES)\b|;\s*(DROP|DELETE|UPDATE|INSERT|SELECT|ALTER|SHUTDOWN)\b"),
+    ("Schema Probes", r"\b(INFORMATION_SCHEMA|SQLITE_MASTER|SQLITE_VERSION|ORDER\s+BY\s+\d+|GROUP\s+BY\b|HAVING\s+|SLEEP\s*\(|WAITFOR\s+DELAY|BENCHMARK\s*\()"),
+    ("Tautology", r"'\s*(OR|AND)\s+['\w\d]+\s*=\s*['\w\d]+|(\bOR\b|\bAND\b)\s+1\s*=\s*1|(--|/\*|\*/)\s*$"),
+]
+
 
 class SQLiAnomalyDetector:
     def __init__(self):
-        self.vectorizer = TfidfVectorizer(
+        self.model_source = "TF-IDF + LogisticRegression (In-Memory)"
+        self._pipeline = None
+        self._vectorizer = None
+        self._classifier = None
+        self._load_or_fit()
+
+    def _load_or_fit(self):
+        if MODEL_PATH.exists():
+            try:
+                loaded = joblib.load(MODEL_PATH)
+                if hasattr(loaded, "predict_proba"):
+                    self._pipeline = loaded
+                    self.model_source = "TF-IDF + LR (sqli_detector_model.joblib)"
+                    return
+            except Exception:
+                pass
+
+        self._vectorizer = TfidfVectorizer(
             analyzer="char_wb",
             ngram_range=(2, 5),
             lowercase=True,
             max_features=4000,
         )
-        self.classifier = LogisticRegression(max_iter=1000, C=3.0)
-        self._fit()
-
-    def _fit(self):
+        self._classifier = LogisticRegression(max_iter=1000, C=3.0)
         texts = BENIGN_SAMPLES + MALICIOUS_SAMPLES
         labels = [0] * len(BENIGN_SAMPLES) + [1] * len(MALICIOUS_SAMPLES)
-        features = self.vectorizer.fit_transform(texts)
-        self.classifier.fit(features, labels)
+        features = self._vectorizer.fit_transform(texts)
+        self._classifier.fit(features, labels)
 
-    def _heuristic_boost(self, text: str) -> float:
+    def _ml_probability(self, text: str) -> float:
+        if self._pipeline is not None:
+            return float(self._pipeline.predict_proba([text])[0][1])
+        vec = self._vectorizer.transform([text])
+        return float(self._classifier.predict_proba(vec)[0][1])
+
+    def _heuristic_check(self, text: str) -> tuple[float, str | None]:
         upper = text.upper()
-        patterns = [
-            r"\bUNION\b\s+(ALL\s+)?\bSELECT\b",
-            r"\b(DROP|TRUNCATE|ALTER|DELETE|INSERT|UPDATE)\b\s+\b(TABLE|DATABASE|FROM|INTO)\b",
-            r"(--|/\*|\*/)\s*$",
-            r"'\s*(OR|AND)\s+['\w\d]+\s*=\s*['\w\d]+",
-            r"\b(SLEEP\s*\(|WAITFOR\s+DELAY|BENCHMARK\s*\()",
-            r"\b(INFORMATION_SCHEMA|SQLITE_MASTER|SQLITE_VERSION)\b",
-        ]
-        for pat in patterns:
+        for vector_name, pat in HEURISTIC_RULES:
             if re.search(pat, upper):
-                return 0.88
-        return 0.0
+                return 0.88, vector_name
+        return 0.0, None
+
+    def inspect_payload(self, payload: str) -> dict:
+        t0 = time.perf_counter()
+        if not payload or not payload.strip():
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return {
+                "score": 0.0,
+                "ml_probability": 0.0,
+                "heuristic_boosted": False,
+                "matched_vector": None,
+                "model_source": self.model_source,
+                "inference_ms": latency_ms,
+            }
+
+        ml_prob = self._ml_probability(payload)
+        boost_val, matched_vec = self._heuristic_check(payload)
+        final_score = max(ml_prob, boost_val)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        return {
+            "score": round(final_score, 4),
+            "ml_probability": round(ml_prob, 4),
+            "heuristic_boosted": boost_val > ml_prob,
+            "matched_vector": matched_vec,
+            "model_source": self.model_source,
+            "inference_ms": latency_ms,
+        }
 
     def predict_anomaly(self, payload: str) -> float:
-        if not payload or not payload.strip():
-            return 0.0
-        vec = self.vectorizer.transform([payload])
-        ml_prob = float(self.classifier.predict_proba(vec)[0][1])
-        boost = self._heuristic_boost(payload)
-        return max(ml_prob, boost)
+        return float(self.inspect_payload(payload)["score"])
 
 
 detector = SQLiAnomalyDetector()

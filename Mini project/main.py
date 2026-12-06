@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import json
 from pathlib import Path
 import sqlite3
 import uuid
@@ -13,11 +14,37 @@ from database import (
     create_session_token,
     verify_session_token,
     ist_now_str,
+    format_seat_label,
 )
 from middleware import SQLiShieldMiddleware
 
 BASE_DIR = Path(__file__).resolve().parent
 COMMUTER_COOKIE = "commuter_session"
+
+QUOTA_RULES = {
+    "GENERAL": {"max_pax": 6, "multiplier": 1.00, "label": "General Quota"},
+    "TATKAL": {"max_pax": 4, "multiplier": 1.25, "label": "Tatkal (+25%)"},
+    "SENIOR": {"max_pax": 4, "multiplier": 0.80, "label": "Senior Citizen (-20%)"},
+}
+
+PAYMENT_METHODS = {"UPI", "CARD", "NETBANKING"}
+
+
+def _compute_fare_breakdown(mode: str, base_fare: float, quota: str, qty: int) -> dict:
+    clean_mode = (mode or "BUS").upper()
+    mult = QUOTA_RULES[quota]["multiplier"]
+    unit_fare = round(float(base_fare) * mult, 2)
+    subtotal = round(unit_fare * qty, 2)
+    convenience_fee = 250.0 if clean_mode == "FLIGHT" else 15.0
+    gst = round(subtotal * 0.05, 2) if clean_mode == "FLIGHT" else 0.0
+    total_fare = round(subtotal + convenience_fee + gst, 2)
+    return {
+        "unit_fare": unit_fare,
+        "subtotal": subtotal,
+        "convenience_fee": convenience_fee,
+        "gst": gst,
+        "total_fare": total_fare,
+    }
 
 
 @asynccontextmanager
@@ -189,7 +216,8 @@ def search_trips(
             s_dest.city AS destination_city,
             v.vehicle_reg_no,
             v.vehicle_type,
-            v.mode
+            v.mode,
+            v.seating_capacity
         FROM trips t
         JOIN routes r ON t.route_id = r.route_id
         JOIN stations s_orig ON r.origin_station_id = s_orig.station_id
@@ -224,16 +252,61 @@ def search_trips(
 @app.post("/api/v1/tickets/book")
 def book_ticket(
     trip_id: int = Form(...),
+    quota: str = Form("GENERAL"),
+    payment_method: str = Form("UPI"),
+    payment_ref: str = Form(""),
+    passengers_json: str = Form("[]"),
     user: dict | None = Depends(get_current_commuter),
     db: sqlite3.Connection = Depends(yield_db),
 ):
     if not user:
-        return JSONResponse(status_code=401, content={"error": "Please sign in to book a ticket."})
+        return JSONResponse(status_code=401, content={"error": "Please sign in to book tickets."})
+
+    clean_quota = quota.strip().upper()
+    if clean_quota not in QUOTA_RULES:
+        return JSONResponse(status_code=400, content={"error": "Invalid quota selected."})
+
+    clean_method = payment_method.strip().upper()
+    if clean_method not in PAYMENT_METHODS:
+        return JSONResponse(status_code=400, content={"error": "Select UPI, CARD, or NETBANKING."})
+
+    try:
+        raw_passengers = json.loads(passengers_json)
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "Invalid passenger manifest format."})
+
+    if not isinstance(raw_passengers, list) or len(raw_passengers) == 0:
+        return JSONResponse(status_code=400, content={"error": "Add at least 1 passenger."})
+
+    max_allowed = QUOTA_RULES[clean_quota]["max_pax"]
+    if len(raw_passengers) > max_allowed:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"{QUOTA_RULES[clean_quota]['label']} allows at most {max_allowed} passengers per PNR."},
+        )
+
+    cleaned_pax = []
+    for idx, p in enumerate(raw_passengers, start=1):
+        name = str(p.get("name", "")).strip()
+        gender = str(p.get("gender", "M")).strip().upper()
+        try:
+            age = int(p.get("age", 0))
+        except Exception:
+            age = 0
+        if len(name) < 2:
+            return JSONResponse(status_code=400, content={"error": f"Enter full name for Passenger #{idx}."})
+        if age < 1 or age > 120:
+            return JSONResponse(status_code=400, content={"error": f"Enter valid age (1-120) for {name}."})
+        if clean_quota == "SENIOR" and age < 58:
+            return JSONResponse(status_code=400, content={"error": f"Senior Citizen quota requires age 58+ ({name} is {age})."})
+        if gender not in {"M", "F", "O"}:
+            gender = "M"
+        cleaned_pax.append({"name": name, "age": age, "gender": gender})
 
     cur = db.cursor()
     cur.execute(
         """
-        SELECT t.trip_id, t.available_seats, r.base_fare, v.seating_capacity
+        SELECT t.trip_id, t.available_seats, r.base_fare, v.seating_capacity, v.mode
         FROM trips t
         JOIN routes r ON t.route_id = r.route_id
         JOIN vehicles v ON t.vehicle_id = v.vehicle_id
@@ -245,39 +318,174 @@ def book_ticket(
     if not trip:
         return JSONResponse(status_code=404, content={"error": "Trip not found."})
 
-    if trip["available_seats"] <= 0:
-        return JSONResponse(status_code=400, content={"error": "No seats available on this trip."})
+    qty = len(cleaned_pax)
+    if trip["available_seats"] < qty:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"Only {trip['available_seats']} seat(s) left on this schedule."},
+        )
 
-    cur.execute("SELECT COALESCE(MAX(seat_number), 0) + 1 AS next_seat FROM bookings WHERE trip_id = ?;", (trip_id,))
-    next_seat = int(cur.fetchone()["next_seat"])
-    if next_seat > trip["seating_capacity"]:
-        return JSONResponse(status_code=400, content={"error": "Vehicle seating capacity reached."})
+    cur.execute("SELECT seat_number FROM bookings WHERE trip_id = ? AND payment_status = 'CONFIRMED';", (trip_id,))
+    taken_seats = {int(r["seat_number"]) for r in cur.fetchall()}
+    free_seats = [s for s in range(1, int(trip["seating_capacity"]) + 1) if s not in taken_seats]
+    if len(free_seats) < qty:
+        return JSONResponse(status_code=400, content={"error": "Not enough available seats on this vehicle."})
 
-    ticket_number = f"TKT-{uuid.uuid4().hex[:8].upper()}"
+    breakdown = _compute_fare_breakdown(trip["mode"], float(trip["base_fare"]), clean_quota, qty)
+    per_seat_charge = round(breakdown["total_fare"] / qty, 2)
+    assigned_seats = free_seats[:qty]
+    pnr_number = f"PNR-{uuid.uuid4().hex[:6].upper()}"
+    txn_id = payment_ref.strip() or f"TXN-{uuid.uuid4().hex[:10].upper()}"
     now_str = ist_now_str()
-    fare_paid = float(trip["base_fare"])
+    issued = []
+
+    for pax, seat_num in zip(cleaned_pax, assigned_seats):
+        tkt_no = f"TKT-{uuid.uuid4().hex[:8].upper()}"
+        seat_lbl = format_seat_label(trip["mode"], seat_num)
+        cur.execute(
+            """
+            INSERT INTO bookings (
+                ticket_number, pnr_number, trip_id, user_id,
+                passenger_name, passenger_age, passenger_gender, quota_type,
+                seat_number, seat_label, booking_timestamp, fare_paid, payment_status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED');
+            """,
+            (
+                tkt_no,
+                pnr_number,
+                trip_id,
+                user["user_id"],
+                pax["name"],
+                pax["age"],
+                pax["gender"],
+                clean_quota,
+                seat_num,
+                seat_lbl,
+                now_str,
+                per_seat_charge,
+            ),
+        )
+        issued.append({
+            "ticket_number": tkt_no,
+            "passenger_name": pax["name"],
+            "age": pax["age"],
+            "gender": pax["gender"],
+            "seat": seat_lbl,
+            "fare": per_seat_charge,
+        })
 
     cur.execute(
-        """
-        INSERT INTO bookings (ticket_number, trip_id, user_id, seat_number, booking_timestamp, fare_paid, payment_status)
-        VALUES (?, ?, ?, ?, ?, ?, 'CONFIRMED');
-        """,
-        (ticket_number, trip_id, user["user_id"], next_seat, now_str, fare_paid),
-    )
-    cur.execute(
-        "UPDATE trips SET available_seats = available_seats - 1 WHERE trip_id = ? AND available_seats > 0;",
-        (trip_id,),
+        "UPDATE trips SET available_seats = available_seats - ? WHERE trip_id = ? AND available_seats >= ?;",
+        (qty, trip_id, qty),
     )
     db.commit()
 
     return {
         "status": "confirmed",
-        "ticket_number": ticket_number,
-        "trip_id": trip_id,
-        "seat": next_seat,
-        "fare": fare_paid,
+        "pnr_number": pnr_number,
+        "txn_id": txn_id,
+        "payment_method": clean_method,
+        "quota": clean_quota,
+        "quantity": qty,
+        "passengers": issued,
+        "breakdown": breakdown,
+        "total_fare": breakdown["total_fare"],
         "booked_at": now_str,
     }
+
+
+@app.post("/api/v1/tickets/cancel")
+def cancel_pnr(
+    pnr_number: str = Form(...),
+    user: dict | None = Depends(get_current_commuter),
+    db: sqlite3.Connection = Depends(yield_db),
+):
+    if not user:
+        return JSONResponse(status_code=401, content={"error": "Authentication required."})
+
+    clean_pnr = pnr_number.strip().upper()
+    cur = db.cursor()
+    cur.execute(
+        """
+        SELECT booking_id, trip_id
+        FROM bookings
+        WHERE upper(pnr_number) = ? AND user_id = ? AND payment_status = 'CONFIRMED';
+        """,
+        (clean_pnr, user["user_id"]),
+    )
+    rows = cur.fetchall()
+    if not rows:
+        return JSONResponse(status_code=404, content={"error": "No active confirmed booking found for this PNR."})
+
+    trip_id = rows[0]["trip_id"]
+    seat_count = len(rows)
+    cur.execute(
+        "UPDATE bookings SET payment_status = 'CANCELLED' WHERE upper(pnr_number) = ? AND user_id = ? AND payment_status = 'CONFIRMED';",
+        (clean_pnr, user["user_id"]),
+    )
+    cur.execute(
+        "UPDATE trips SET available_seats = available_seats + ? WHERE trip_id = ?;",
+        (seat_count, trip_id),
+    )
+    db.commit()
+    return {"status": "cancelled", "pnr_number": clean_pnr, "released_seats": seat_count}
+
+
+@app.get("/api/v1/pnr/{pnr_number}")
+def lookup_pnr(pnr_number: str, db: sqlite3.Connection = Depends(yield_db)):
+    clean_code = pnr_number.strip().upper()
+    cur = db.cursor()
+    cur.execute(
+        """
+        SELECT pnr_number, ticket_number
+        FROM bookings
+        WHERE upper(pnr_number) = ? OR upper(ticket_number) = ?
+        LIMIT 1;
+        """,
+        (clean_code, clean_code),
+    )
+    match = cur.fetchone()
+    if not match:
+        return JSONResponse(status_code=404, content={"error": f"No booking found for '{clean_code}'."})
+
+    resolved_pnr = (match["pnr_number"] or "").strip()
+    resolved_tkt = (match["ticket_number"] or "").strip()
+    cur.execute(
+        """
+        SELECT
+            COALESCE(NULLIF(b.pnr_number, ''), b.ticket_number) AS pnr_number,
+            b.ticket_number,
+            b.passenger_name,
+            b.passenger_age,
+            b.passenger_gender,
+            b.quota_type,
+            b.seat_label,
+            b.fare_paid,
+            b.payment_status,
+            b.booking_timestamp,
+            t.departure_time,
+            t.arrival_time,
+            r.route_code,
+            s_orig.station_name AS origin,
+            s_dest.station_name AS destination,
+            v.mode,
+            v.vehicle_type,
+            v.vehicle_reg_no
+        FROM bookings b
+        JOIN trips t ON b.trip_id = t.trip_id
+        JOIN routes r ON t.route_id = r.route_id
+        JOIN stations s_orig ON r.origin_station_id = s_orig.station_id
+        JOIN stations s_dest ON r.dest_station_id = s_dest.station_id
+        JOIN vehicles v ON t.vehicle_id = v.vehicle_id
+        WHERE (? != '' AND upper(b.pnr_number) = upper(?))
+           OR upper(b.ticket_number) = upper(?)
+        ORDER BY b.booking_id ASC;
+        """,
+        (resolved_pnr, resolved_pnr, resolved_tkt),
+    )
+    rows = [dict(r) for r in cur.fetchall()]
+    return {"pnr_number": resolved_pnr or resolved_tkt, "passengers": rows}
 
 
 @app.get("/api/v1/commuter/bookings")
@@ -293,8 +501,14 @@ def list_commuter_bookings(
         """
         SELECT
             b.booking_id,
+            COALESCE(NULLIF(b.pnr_number, ''), b.ticket_number) AS pnr_number,
             b.ticket_number,
+            b.passenger_name,
+            b.passenger_age,
+            b.passenger_gender,
+            b.quota_type,
             b.seat_number,
+            b.seat_label,
             b.booking_timestamp,
             b.fare_paid,
             b.payment_status,

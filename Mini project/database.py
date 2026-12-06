@@ -16,6 +16,19 @@ def ist_now_str() -> str:
     return datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def format_seat_label(mode: str, seat_index: int) -> str:
+    clean_mode = (mode or "BUS").upper()
+    if clean_mode == "FLIGHT":
+        row = ((seat_index - 1) // 6) + 1
+        col = "ABCDEF"[(seat_index - 1) % 6]
+        return f"{row}{col}"
+    if clean_mode == "TRAIN":
+        coach = ((seat_index - 1) // 72) + 1
+        berth = ((seat_index - 1) % 72) + 1
+        return f"C{coach}-{berth:02d}"
+    return f"S-{seat_index:02d}"
+
+
 def hash_password(password: str, salt: str | None = None) -> str:
     salt = salt or secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
@@ -144,17 +157,40 @@ def init_db():
     CREATE TABLE IF NOT EXISTS bookings (
         booking_id INTEGER PRIMARY KEY AUTOINCREMENT,
         ticket_number TEXT UNIQUE NOT NULL,
+        pnr_number TEXT NOT NULL DEFAULT '',
         trip_id INTEGER NOT NULL,
         user_id INTEGER NOT NULL,
+        passenger_name TEXT NOT NULL DEFAULT '',
+        passenger_age INTEGER NOT NULL DEFAULT 25,
+        passenger_gender TEXT NOT NULL DEFAULT 'M',
+        quota_type TEXT NOT NULL DEFAULT 'GENERAL',
         seat_number INTEGER NOT NULL,
+        seat_label TEXT NOT NULL DEFAULT '',
         booking_timestamp TEXT NOT NULL DEFAULT '',
         fare_paid REAL NOT NULL,
         payment_status TEXT NOT NULL DEFAULT 'CONFIRMED',
-        UNIQUE(trip_id, seat_number),
         FOREIGN KEY (trip_id) REFERENCES trips(trip_id),
         FOREIGN KEY (user_id) REFERENCES users(user_id)
     );
     """)
+
+    cursor.execute("PRAGMA table_info(bookings);")
+    booking_cols = {row["name"] for row in cursor.fetchall()}
+    if "pnr_number" not in booking_cols:
+        cursor.execute("ALTER TABLE bookings ADD COLUMN pnr_number TEXT NOT NULL DEFAULT '';")
+    if "passenger_name" not in booking_cols:
+        cursor.execute("ALTER TABLE bookings ADD COLUMN passenger_name TEXT NOT NULL DEFAULT '';")
+    if "passenger_age" not in booking_cols:
+        cursor.execute("ALTER TABLE bookings ADD COLUMN passenger_age INTEGER NOT NULL DEFAULT 25;")
+    if "passenger_gender" not in booking_cols:
+        cursor.execute("ALTER TABLE bookings ADD COLUMN passenger_gender TEXT NOT NULL DEFAULT 'M';")
+    if "quota_type" not in booking_cols:
+        cursor.execute("ALTER TABLE bookings ADD COLUMN quota_type TEXT NOT NULL DEFAULT 'GENERAL';")
+    if "seat_label" not in booking_cols:
+        cursor.execute("ALTER TABLE bookings ADD COLUMN seat_label TEXT NOT NULL DEFAULT '';")
+
+    cursor.execute("UPDATE bookings SET pnr_number = ticket_number WHERE pnr_number = '';")
+    cursor.execute("UPDATE bookings SET seat_label = 'S-' || seat_number WHERE seat_label = '';")
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS attack_logs (
@@ -248,9 +284,12 @@ def init_db():
             "INSERT INTO stations (station_code, station_name, city, category) VALUES (?, ?, ?, ?);",
             [
                 ("MAJ-BUS", "Majestic Central Bus Station", "Bengaluru", "BUS"),
-                ("KIA-AIR", "Kempegowda International Airport", "Bengaluru", "FLIGHT"),
-                ("EC-MTR", "Electronic City Phase 1", "Bengaluru", "TRAIN"),
-                ("DEL-AIR", "Indira Gandhi International Airport", "New Delhi", "FLIGHT"),
+                ("KIA-AIR", "Kempegowda International Airport (BLR)", "Bengaluru", "FLIGHT"),
+                ("EC-BUS", "Electronic City Expressway Terminal", "Bengaluru", "BUS"),
+                ("DEL-AIR", "Indira Gandhi International Airport (DEL)", "New Delhi", "FLIGHT"),
+                ("BOM-AIR", "Chhatrapati Shivaji Maharaj Airport (BOM)", "Mumbai", "FLIGHT"),
+                ("YPR-TRN", "Yeshwanthpur Metro & Rail Hub", "Bengaluru", "TRAIN"),
+                ("MAS-TRN", "Chennai Central Railway Station", "Chennai", "TRAIN"),
             ]
         )
 
@@ -260,8 +299,9 @@ def init_db():
             "INSERT INTO vehicles (vehicle_reg_no, vehicle_type, mode, seating_capacity) VALUES (?, ?, ?, ?);",
             [
                 ("KA-01-F-1024", "Volvo 9600 Multi-Axle Intercity", "BUS", 45),
-                ("FL-101", "Airbus A320neo", "FLIGHT", 180),
-                ("TR-201", "Metro Express Rake", "TRAIN", 300),
+                ("6E-204", "Airbus A320neo", "FLIGHT", 180),
+                ("AI-809", "Boeing 737 MAX", "FLIGHT", 162),
+                ("VB-20607", "Vande Bharat Express Rake", "TRAIN", 240),
             ]
         )
 
@@ -269,12 +309,14 @@ def init_db():
     if cursor.fetchone()["cnt"] == 0:
         cursor.execute("SELECT station_id, station_code FROM stations;")
         st_map = {r["station_code"]: r["station_id"] for r in cursor.fetchall()}
-        if {"MAJ-BUS", "EC-MTR", "KIA-AIR", "DEL-AIR"}.issubset(st_map.keys()):
+        if {"MAJ-BUS", "EC-BUS", "KIA-AIR", "DEL-AIR", "BOM-AIR", "YPR-TRN", "MAS-TRN"}.issubset(st_map.keys()):
             cursor.executemany(
                 "INSERT INTO routes (route_code, origin_station_id, dest_station_id, distance_km, base_fare) VALUES (?, ?, ?, ?, ?);",
                 [
-                    ("R-101", st_map["MAJ-BUS"], st_map["EC-MTR"], 18.5, 45.0),
+                    ("BS-301", st_map["MAJ-BUS"], st_map["EC-BUS"], 22.0, 75.0),
                     ("FL-101", st_map["KIA-AIR"], st_map["DEL-AIR"], 1740.0, 4850.0),
+                    ("FL-102", st_map["KIA-AIR"], st_map["BOM-AIR"], 845.0, 3200.0),
+                    ("TR-201", st_map["YPR-TRN"], st_map["MAS-TRN"], 358.0, 950.0),
                 ]
             )
 
@@ -283,20 +325,20 @@ def init_db():
         cursor.execute("SELECT route_id, route_code FROM routes;")
         rt_map = {r["route_code"]: r["route_id"] for r in cursor.fetchall()}
         cursor.execute("SELECT vehicle_id, vehicle_reg_no, seating_capacity FROM vehicles;")
-        vh_rows = cursor.fetchall()
-        vh_map = {r["vehicle_reg_no"]: (r["vehicle_id"], r["seating_capacity"]) for r in vh_rows}
-        if "R-101" in rt_map and "KA-01-F-1024" in vh_map:
-            vid, cap = vh_map["KA-01-F-1024"]
-            cursor.execute(
-                "INSERT INTO trips (route_id, vehicle_id, departure_time, arrival_time, available_seats) VALUES (?, ?, ?, ?, ?);",
-                (rt_map["R-101"], vid, "08:30 AM", "09:20 AM", cap)
-            )
-        if "FL-101" in rt_map and "FL-101" in vh_map:
-            vid, cap = vh_map["FL-101"]
-            cursor.execute(
-                "INSERT INTO trips (route_id, vehicle_id, departure_time, arrival_time, available_seats) VALUES (?, ?, ?, ?, ?);",
-                (rt_map["FL-101"], vid, "10:15 AM", "01:00 PM", cap)
-            )
+        vh_map = {r["vehicle_reg_no"]: (r["vehicle_id"], r["seating_capacity"]) for r in cursor.fetchall()}
+        seeds = [
+            ("BS-301", "KA-01-F-1024", "08:30 AM", "09:45 AM"),
+            ("FL-101", "6E-204", "06:15 AM", "09:05 AM"),
+            ("FL-102", "AI-809", "08:00 AM", "09:45 AM"),
+            ("TR-201", "VB-20607", "05:45 AM", "10:15 AM"),
+        ]
+        for rcode, vreg, dep, arr in seeds:
+            if rcode in rt_map and vreg in vh_map:
+                vid, cap = vh_map[vreg]
+                cursor.execute(
+                    "INSERT INTO trips (route_id, vehicle_id, departure_time, arrival_time, available_seats) VALUES (?, ?, ?, ?, ?);",
+                    (rt_map[rcode], vid, dep, arr, cap)
+                )
 
     conn.commit()
     conn.close()
@@ -358,12 +400,16 @@ def admin_add_route(code: str, origin_id: int, dest_id: int, distance: float, fa
     conn = get_db()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT station_id FROM stations WHERE station_id = ?;", (origin_id,))
-        if not cur.fetchone():
+        cur.execute("SELECT station_id, category FROM stations WHERE station_id = ?;", (origin_id,))
+        orig = cur.fetchone()
+        if not orig:
             raise ValueError("Selected origin station does not exist.")
-        cur.execute("SELECT station_id FROM stations WHERE station_id = ?;", (dest_id,))
-        if not cur.fetchone():
+        cur.execute("SELECT station_id, category FROM stations WHERE station_id = ?;", (dest_id,))
+        dest = cur.fetchone()
+        if not dest:
             raise ValueError("Selected destination station does not exist.")
+        if orig["category"] != dest["category"]:
+            raise ValueError(f"Origin ({orig['category']}) and destination ({dest['category']}) must share the same transit mode.")
         cur.execute(
             "INSERT INTO routes (route_code, origin_station_id, dest_station_id, distance_km, base_fare) VALUES (?, ?, ?, ?, ?);",
             (clean_code, origin_id, dest_id, distance, fare)
@@ -386,13 +432,21 @@ def admin_add_trip(route_id: int, vehicle_id: int, departure: str, arrival: str,
     conn = get_db()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT route_id FROM routes WHERE route_id = ?;", (route_id,))
-        if not cur.fetchone():
+        cur.execute("""
+            SELECT r.route_id, s.category AS route_mode
+            FROM routes r
+            JOIN stations s ON r.origin_station_id = s.station_id
+            WHERE r.route_id = ?;
+        """, (route_id,))
+        rt = cur.fetchone()
+        if not rt:
             raise ValueError("Selected route does not exist.")
-        cur.execute("SELECT seating_capacity FROM vehicles WHERE vehicle_id = ?;", (vehicle_id,))
+        cur.execute("SELECT seating_capacity, mode FROM vehicles WHERE vehicle_id = ?;", (vehicle_id,))
         veh = cur.fetchone()
         if not veh:
             raise ValueError("Selected vehicle does not exist.")
+        if rt["route_mode"] != veh["mode"]:
+            raise ValueError(f"Mode mismatch: route is {rt['route_mode']} but vehicle is {veh['mode']}.")
         if seats > veh["seating_capacity"]:
             raise ValueError(f"Available seats ({seats}) cannot exceed vehicle capacity ({veh['seating_capacity']}).")
         cur.execute(

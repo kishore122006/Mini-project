@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import sqlite3
 import time
 from urllib.parse import unquote_plus
@@ -12,6 +13,7 @@ from database import DB_PATH, ist_now_str
 BASE_DIR = Path(__file__).resolve().parent
 DEBUG_LOG = BASE_DIR / "middleware_debug.log"
 THRESHOLD = 0.50
+FORM_THRESHOLD = 0.75
 
 EXEMPT_PATHS = {
     "/api/admin/login",
@@ -21,6 +23,7 @@ EXEMPT_PATHS = {
     "/api/v1/auth/register",
     "/api/v1/auth/logout",
     "/api/v1/auth/session",
+    "/api/v1/tickets/book",
 }
 
 
@@ -35,11 +38,11 @@ class SQLiShieldMiddleware(BaseHTTPMiddleware):
             candidates = []
 
             for k, v in request.query_params.multi_items():
-                candidates.append((f"query:{k}", v))
+                candidates.append((f"query:{k}", v, THRESHOLD))
 
             raw_query = request.url.query
             if raw_query:
-                candidates.append(("raw_query", unquote_plus(raw_query)))
+                candidates.append(("raw_query", unquote_plus(raw_query), THRESHOLD))
 
             body_bytes = b""
             if request.method in {"POST", "PUT", "PATCH"}:
@@ -54,41 +57,52 @@ class SQLiShieldMiddleware(BaseHTTPMiddleware):
                 if "application/json" in content_type:
                     try:
                         parsed = json.loads(text_body)
-                        self._extract_strings(parsed, "json", candidates)
+                        self._extract_strings(parsed, "json", candidates, THRESHOLD)
                     except Exception:
-                        candidates.append(("json_raw", text_body))
+                        candidates.append(("json_raw", text_body, THRESHOLD))
                 elif "application/x-www-form-urlencoded" in content_type:
                     for pair in text_body.split("&"):
                         if "=" in pair:
                             fk, fv = pair.split("=", 1)
-                            candidates.append((f"form:{unquote_plus(fk)}", unquote_plus(fv)))
+                            candidates.append((f"form:{unquote_plus(fk)}", unquote_plus(fv), FORM_THRESHOLD))
                         elif pair.strip():
-                            candidates.append(("form_raw", unquote_plus(pair)))
+                            candidates.append(("form_raw", unquote_plus(pair), FORM_THRESHOLD))
                 elif "multipart/form-data" in content_type:
-                    candidates.append(("multipart_body", text_body))
+                    extracted = self._extract_multipart_fields(text_body)
+                    if extracted:
+                        for fk, fv in extracted:
+                            candidates.append((f"multipart:{fk}", fv, FORM_THRESHOLD))
                 else:
-                    candidates.append(("body", text_body))
+                    candidates.append(("body", text_body, THRESHOLD))
 
             start_t = time.perf_counter()
             highest_score = 0.0
             flagged_label = ""
             flagged_value = ""
+            flagged_threshold = THRESHOLD
+            flagged_vector = None
 
-            for label, val in candidates:
+            for label, val, req_thresh in candidates:
                 if not isinstance(val, str) or not val.strip():
                     continue
+                if label.startswith(("form:", "multipart:")) and val.strip().isdigit():
+                    continue
                 try:
-                    score = float(detector.predict_anomaly(val))
+                    verdict = detector.inspect_payload(val)
+                    score = float(verdict["score"])
                 except Exception:
                     score = 0.0
+                    verdict = {}
                 if score > highest_score:
                     highest_score = score
                     flagged_label = label
                     flagged_value = val
+                    flagged_threshold = req_thresh
+                    flagged_vector = verdict.get("matched_vector")
 
             latency_ms = round((time.perf_counter() - start_t) * 1000.0, 2)
 
-            if highest_score >= THRESHOLD:
+            if flagged_value and highest_score >= flagged_threshold:
                 self._log_attack(
                     client_ip=client_ip,
                     endpoint=endpoint,
@@ -101,6 +115,7 @@ class SQLiShieldMiddleware(BaseHTTPMiddleware):
                     content={
                         "status": "Blocked by Transport SQLi Shield",
                         "reason": "SQL Injection pattern identified by Middleware Tokenizer & AI Detector",
+                        "attack_vector": flagged_vector or "ML Anomaly",
                         "anomaly_confidence": round(highest_score, 4),
                         "inference_ms": latency_ms,
                         "flagged_input": f"[{flagged_label}] {flagged_value}",
@@ -116,15 +131,27 @@ class SQLiShieldMiddleware(BaseHTTPMiddleware):
                 pass
             return JSONResponse(status_code=500, content={"error": f"Middleware error: {exc}"})
 
-    def _extract_strings(self, obj, prefix: str, out: list):
+    def _extract_multipart_fields(self, raw_body: str) -> list[tuple[str, str]]:
+        fields = []
+        parts = re.split(r"Content-Disposition:\s*form-data;", raw_body, flags=re.IGNORECASE)
+        for part in parts[1:]:
+            name_match = re.search(r'name="([^"]+)"', part)
+            field_name = name_match.group(1) if name_match else "field"
+            split_body = re.split(r"\r?\n\r?\n", part, maxsplit=1)
+            if len(split_body) == 2:
+                val = re.sub(r"\r?\n--[^\r\n]*--?\s*$", "", split_body[1]).strip()
+                fields.append((field_name, val))
+        return fields
+
+    def _extract_strings(self, obj, prefix: str, out: list, req_thresh: float):
         if isinstance(obj, str):
-            out.append((prefix, obj))
+            out.append((prefix, obj, req_thresh))
         elif isinstance(obj, dict):
             for k, v in obj.items():
-                self._extract_strings(v, f"{prefix}.{k}", out)
+                self._extract_strings(v, f"{prefix}.{k}", out, req_thresh)
         elif isinstance(obj, list):
             for idx, item in enumerate(obj):
-                self._extract_strings(item, f"{prefix}[{idx}]", out)
+                self._extract_strings(item, f"{prefix}[{idx}]", out, req_thresh)
 
     def _ensure_audit_table(self, conn: sqlite3.Connection):
         conn.execute("""
